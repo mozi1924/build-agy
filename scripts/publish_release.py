@@ -18,20 +18,29 @@ METADATA_FILE = BASE_DIR / "metadata.json"
 VERSIONS_FILE = BASE_DIR / "versions.json"
 
 def format_release_notes(meta: dict) -> str:
+    ls_ver = meta.get("language-server", {}).get("version", "unknown")
+    srv_ver = meta.get("server", {}).get("version", "unknown")
     notes_lines = [
         "## Antigravity Linux Packages Release",
         "",
         f"- **Antigravity IDE**: `v{meta['ide']['version']}`",
         f"- **Antigravity 2.0 (Hub)**: `v{meta['hub']['version']}`",
         f"- **Antigravity CLI**: `v{meta['cli']['version']}`",
+        f"- **Antigravity Language Server**: `v{ls_ver}`",
+        f"- **Antigravity Headless Gateway (`agy-server`)**: `v{srv_ver}`",
         "",
         "### 📋 Official Changelogs",
     ]
 
-    for comp, name in [("ide", "Antigravity IDE"), ("hub", "Antigravity App (Hub)"), ("cli", "Antigravity CLI")]:
+    for comp, name in [
+        ("ide", "Antigravity IDE"),
+        ("hub", "Antigravity App (Hub)"),
+        ("cli", "Antigravity CLI"),
+        ("server", "Antigravity Headless Gateway (agy-server)"),
+    ]:
         ch = meta.get(comp, {}).get("changelog", {})
         if ch and (ch.get("items") or ch.get("title")):
-            comp_ver = meta[comp]["version"]
+            comp_ver = meta.get(comp, {}).get("version", "unknown")
             doc_ver = ch.get("documented_version") or ch.get("raw_version", "").lstrip("v") or comp_ver
             if doc_ver != comp_ver:
                 ver_label = f"v{comp_ver} — latest documented: v{doc_ver}"
@@ -136,6 +145,13 @@ def main():
         "ide": {
             "version": meta["ide"]["version"],
             "build": meta["ide"].get("build")
+        },
+        "language-server": {
+            "version": meta.get("language-server", {}).get("version", "unknown"),
+            "build": meta.get("language-server", {}).get("build")
+        },
+        "server": {
+            "version": meta.get("server", {}).get("version", "unknown")
         },
         "last_updated": datetime.now(timezone.utc).isoformat()
     }

@@ -26,3 +26,6 @@ metadata.json
 .DS_Store
 *.swp
 *~
+
+# Rust gateway build artifacts
+gateway/target/

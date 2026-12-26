@@ -1,0 +1,17 @@
+[Unit]
+Description=Antigravity Headless Backend (language_server / agy --hub)
+Documentation=https://github.com/mozi1924/build-agy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/agy-server ensure-secrets --dir %h/.config/agy-server/secrets
+StandardInput=file:%h/.config/agy-server/secrets/hub_stdin_secret
+ExecStart=/usr/bin/agy-server exec-backend --csrf-token-file %h/.config/agy-server/secrets/csrf_token
+Restart=always
+RestartSec=2
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Antigravity Web Gateway (agy-server)
+Documentation=https://github.com/mozi1924/build-agy
+After=agy-backend.service network-online.target
+Requires=agy-backend.service
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/agy-server ensure-secrets --dir %h/.config/agy-server/secrets
+ExecStart=/usr/bin/agy-server serve --csrf-token-file %h/.config/agy-server/secrets/csrf_token --hub-auth-secret-file %h/.config/agy-server/secrets/hub_auth_secret --session-secret-file %h/.config/agy-server/secrets/session_secret
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

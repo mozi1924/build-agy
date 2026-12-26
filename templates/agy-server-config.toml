@@ -1,0 +1,34 @@
+# System-wide default configuration for agy-server (/etc/agy-server/config.toml).
+# Per-user overrides can be placed in ~/.config/agy-server/config.toml
+# (or initialized with `agy-server init`).
+#
+# Password setup (required for auth_mode = "password"):
+#   agy-server hash-password
+# Then paste the Argon2id hash into `password_hash` below.
+
+[gateway]
+listen = "127.0.0.1:8787"
+auth_mode = "password"
+# password_hash = "$argon2id$v=19$m=19456,t=2,p=1$..."
+auth_header = "Remote-User"
+session_ttl_secs = 2592000
+secure_cookie = false
+public_origins = []
+
+[upstream]
+addr = "127.0.0.1:4400"
+
+[backend]
+# "auto" prefers antigravity-language-server > antigravity (Hub App) > agy (CLI)
+kind = "auto"
+http_port = 4400
+app_data_dir = "antigravity"
+ide_version = "2.43.1"
+enable_sidecars = true
+allow_all_sidecars = false
+persistent_mode = true
+headless = false
+use_hub_secret = true
+extra_args = []
+
+[backend.env]

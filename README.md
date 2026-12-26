@@ -62,6 +62,38 @@ sudo zypper install -y antigravity-ide antigravity antigravity-cli
 
 ---
 
+### Headless Server Setup (`antigravity-language-server` & `agy-server`)
+
+For Linux servers or Electron-free setups, install `agy-server` instead of the desktop Hub package:
+
+```bash
+# Debian/Ubuntu (pulls antigravity-language-server if neither Hub App nor CLI is installed)
+sudo apt install -y agy-server
+
+# Fedora/RHEL (prefers antigravity-language-server via RPM Suggests)
+sudo dnf install -y agy-server
+```
+
+`agy-server` declares an OR-dependency on `antigravity-language-server | antigravity | antigravity-cli` and auto-detects the best installed backend (preferring standalone `language_server` > Hub App > `agy` CLI).
+
+Quick start with `systemd --user`:
+
+```bash
+agy-server init --allow-all-sidecars
+systemctl --user enable --now agy-server.service
+loginctl enable-linger "$USER"
+```
+
+Or run as a system template unit (reads `/etc/agy-server/config.toml`):
+
+```bash
+# Generate a password hash and set gateway.password_hash in /etc/agy-server/config.toml
+agy-server hash-password
+sudo systemctl enable --now agy-server@"$USER".service
+```
+
+---
+
 ## 🛠️ Repository Architecture & Workflow
 
 ```text

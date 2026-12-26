@@ -5,6 +5,8 @@ Builds .deb and .rpm packages for Antigravity components:
 - cli (antigravity-cli, agy)
 - hub (antigravity, antigravity-hub)
 - ide (antigravity-ide, agy-ide)
+- language-server (antigravity-language-server)
+- server (agy-server, antigravity-server)
 """
 
 import argparse
@@ -24,6 +26,7 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = BASE_DIR / "scripts"
 TEMPLATES_DIR = BASE_DIR / "templates"
+GATEWAY_DIR = BASE_DIR / "gateway"
 CACHE_DIR = BASE_DIR / "cache"
 DIST_DIR = BASE_DIR / "dist"
 DEB_OUT_DIR = DIST_DIR / "deb"
@@ -117,13 +120,28 @@ def run_cmd(cmd, cwd=None):
         raise RuntimeError(f"Command failed: {cmd}")
     return res.stdout
 
-def create_deb_package(pkg_name: str, version: str, deb_arch: str, staging_dir: Path, description: str, provides: list, depends: list, postinst_lines: list = None) -> Path:
+def create_deb_package(
+    pkg_name: str,
+    version: str,
+    deb_arch: str,
+    staging_dir: Path,
+    description: str,
+    provides: list,
+    depends: list,
+    postinst_lines: list = None,
+    *,
+    conffiles: list[str] | None = None,
+    replaces: list[str] | None = None,
+    postrm_lines: list[str] | None = None,
+    extended_description: str = " Repackaged from official Google Antigravity Linux binaries.",
+) -> Path:
     deb_dir = staging_dir / "DEBIAN"
     deb_dir.mkdir(parents=True, exist_ok=True)
     
     # Calculate installed size in KB
     total_size = sum(f.stat().st_size for f in staging_dir.rglob('*') if f.is_file())
     installed_size = max(1, total_size // 1024)
+    replaces_list = replaces if replaces is not None else provides
 
     control_content = f"""Package: {pkg_name}
 Version: {version}-1
@@ -134,12 +152,16 @@ Maintainer: Antigravity Community Maintainers <https://github.com/mozi1924/build
 Installed-Size: {installed_size}
 Depends: {', '.join(depends)}
 Provides: {', '.join(provides)}
-Replaces: {', '.join(provides)}
+Replaces: {', '.join(replaces_list)}
 Description: {description}
- Repackaged from official Google Antigravity Linux binaries.
+{extended_description}
 """
     (deb_dir / "control").write_text(control_content.strip() + "\n", encoding="utf-8")
     os.chmod(deb_dir / "control", 0o644)
+
+    if conffiles:
+        (deb_dir / "conffiles").write_text("\n".join(conffiles) + "\n", encoding="utf-8")
+        os.chmod(deb_dir / "conffiles", 0o644)
 
     # Postinst
     postinst_script = ["#!/bin/sh", "set -e"]
@@ -150,7 +172,8 @@ Description: {description}
     os.chmod(deb_dir / "postinst", 0o755)
 
     # Postrm
-    postrm_script = """#!/bin/sh
+    if postrm_lines is None:
+        postrm_script = """#!/bin/sh
 set -e
 if command -v update-desktop-database >/dev/null 2>&1; then
     update-desktop-database /usr/share/applications >/dev/null 2>&1 || true
@@ -160,6 +183,9 @@ if command -v gtk-update-icon-cache >/dev/null 2>&1; then
 fi
 exit 0
 """
+    else:
+        body = ["#!/bin/sh", "set -e", *postrm_lines, "exit 0\n"]
+        postrm_script = "\n".join(body)
     (deb_dir / "postrm").write_text(postrm_script, encoding="utf-8")
     os.chmod(deb_dir / "postrm", 0o755)
 
@@ -172,22 +198,50 @@ exit 0
     log(f"[✓] Created DEB: {deb_path}")
     return deb_path
 
-def create_rpm_package(pkg_name: str, version: str, rpm_arch: str, staging_dir: Path, description: str, provides: list, changelog_entry: str = None, files_list: list = None) -> Path:
-    rpmbuild_root = staging_dir.parent / "rpmbuild"
-    shutil.rmtree(rpmbuild_root, ignore_errors=True)
-    for sub in ["BUILD", "RPMS", "SOURCES", "SPECS", "SRPMS"]:
-        (rpmbuild_root / sub).mkdir(parents=True, exist_ok=True)
 
-    provides_directives = "\n".join([f"Provides: {p} = {version}-1" for p in provides])
-    
-    # Format changelog
+def render_rpm_spec(
+    pkg_name: str,
+    version: str,
+    staging_dir: Path,
+    description: str,
+    provides: list,
+    changelog_entry: str | None = None,
+    files_list: list | None = None,
+    *,
+    requires: list[str] | None = None,
+    suggests: list[str] | None = None,
+    license_str: str = "Proprietary (Google Terms of Service)",
+    url_str: str = "https://antigravity.google",
+    post_lines: list[str] | None = None,
+    postun_lines: list[str] | None = None,
+    extra_description: str | None = None,
+    rpm_date: str | None = None,
+) -> str:
+    header_directives = [f"Provides: {p} = {version}-1" for p in provides]
+    if requires:
+        header_directives.extend(f"Requires: {r}" for r in requires)
+    if suggests:
+        header_directives.extend(f"Suggests: {s}" for s in suggests)
+    directives_block = "\n".join(header_directives)
+
     if not changelog_entry:
         changelog_entry = "- Update to official release version"
-    rpm_date = format_rpm_changelog_date()
-    
+    date_str = rpm_date or format_rpm_changelog_date()
     files_section = "\n".join(files_list) if files_list else "/*"
-    
-    spec_content = f"""%global debug_package %{{nil}}
+    desc_body = extra_description or f"{description}. Repackaged from official Google Linux binaries."
+
+    default_desktop_scriptlet = [
+        "if [ -x /usr/bin/update-desktop-database ]; then",
+        "    /usr/bin/update-desktop-database %{_datadir}/applications &> /dev/null || :",
+        "fi",
+        "if [ -x /usr/bin/gtk-update-icon-cache ]; then",
+        "    /usr/bin/gtk-update-icon-cache %{_datadir}/icons/hicolor &> /dev/null || :",
+        "fi",
+    ]
+    post_block = "\n".join(default_desktop_scriptlet if post_lines is None else post_lines)
+    postun_block = "\n".join(default_desktop_scriptlet if postun_lines is None else postun_lines)
+
+    return f"""%global debug_package %{{nil}}
 %global __os_install_post %{{nil}}
 %global __strip /bin/true
 %undefine __brp_check_rpaths
@@ -202,40 +256,58 @@ Name:           {pkg_name}
 Version:        {version}
 Release:        1%{{?dist}}
 Summary:        {description}
-License:        Proprietary (Google Terms of Service)
-URL:            https://antigravity.google
-{provides_directives}
+License:        {license_str}
+URL:            {url_str}
+{directives_block}
 
 %description
-{description}. Repackaged from official Google Linux binaries.
+{desc_body}
 
 %install
 cp -a {staging_dir}/* %{{buildroot}}/
 rm -rf %{{buildroot}}/DEBIAN
 
 %post
-if [ -x /usr/bin/update-desktop-database ]; then
-    /usr/bin/update-desktop-database %{{_datadir}}/applications &> /dev/null || :
-fi
-if [ -x /usr/bin/gtk-update-icon-cache ]; then
-    /usr/bin/gtk-update-icon-cache %{{_datadir}}/icons/hicolor &> /dev/null || :
-fi
+{post_block}
 
 %postun
-if [ -x /usr/bin/update-desktop-database ]; then
-    /usr/bin/update-desktop-database %{{_datadir}}/applications &> /dev/null || :
-fi
-if [ -x /usr/bin/gtk-update-icon-cache ]; then
-    /usr/bin/gtk-update-icon-cache %{{_datadir}}/icons/hicolor &> /dev/null || :
-fi
+{postun_block}
 
 %files
 {files_section}
 
 %changelog
-* {rpm_date} Antigravity Maintainers <https://github.com/mozi1924/build-agy> - {version}-1
+* {date_str} Antigravity Maintainers <https://github.com/mozi1924/build-agy> - {version}-1
 {changelog_entry}
 """
+
+
+def create_rpm_package(
+    pkg_name: str,
+    version: str,
+    rpm_arch: str,
+    staging_dir: Path,
+    description: str,
+    provides: list,
+    changelog_entry: str = None,
+    files_list: list = None,
+    **kwargs,
+) -> Path:
+    rpmbuild_root = staging_dir.parent / "rpmbuild"
+    shutil.rmtree(rpmbuild_root, ignore_errors=True)
+    for sub in ["BUILD", "RPMS", "SOURCES", "SPECS", "SRPMS"]:
+        (rpmbuild_root / sub).mkdir(parents=True, exist_ok=True)
+
+    spec_content = render_rpm_spec(
+        pkg_name,
+        version,
+        staging_dir,
+        description,
+        provides,
+        changelog_entry,
+        files_list,
+        **kwargs,
+    )
     spec_file = rpmbuild_root / "SPECS" / f"{pkg_name}.spec"
     spec_file.write_text(spec_content, encoding="utf-8")
 
@@ -457,9 +529,207 @@ def build_ide(meta: dict, arch_key: str):
     create_rpm_package("antigravity-ide", version, rpm_arch, staging_dir, desc, provides, changelog_str, files_list_ide)
     return True
 
+def build_language_server(meta: dict, arch_key: str):
+    version = meta["version"]
+    arch_info = meta[arch_key]
+    url = arch_info["url"]
+    deb_arch = ARCH_MAP_DEB[arch_key]
+    rpm_arch = ARCH_MAP_RPM[arch_key]
+
+    log(f"=== Building Language Server ({version}, {arch_key}) ===")
+    bin_cache = CACHE_DIR / f"language_server_{version}_{arch_key}"
+    if not download_file(url, bin_cache):
+        return False
+
+    with open(bin_cache, "rb") as f:
+        magic = f.read(4)
+    if magic != b"\x7fELF":
+        raise RuntimeError(
+            f"Downloaded language_server is not a valid ELF binary (magic={magic!r})"
+        )
+
+    staging_dir = CACHE_DIR / f"staging_ls_{version}_{arch_key}"
+    shutil.rmtree(staging_dir, ignore_errors=True)
+    opt_dir = staging_dir / "opt" / "antigravity-language-server"
+    opt_dir.mkdir(parents=True, exist_ok=True)
+    dest_bin = opt_dir / "language_server"
+    shutil.copy2(bin_cache, dest_bin)
+    os.chmod(dest_bin, 0o755)
+
+    bin_dir = staging_dir / "usr" / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    (bin_dir / "antigravity-language-server").symlink_to(
+        "/opt/antigravity-language-server/language_server"
+    )
+
+    desc = "Google Antigravity standalone language_server (no Electron)"
+    provides = ["antigravity-language-server"]
+    depends = ["ca-certificates", "libc6"]
+    changelog_items = meta.get("changelog", {}).get("items", [])
+    changelog_str = format_rpm_changelog_entry(
+        changelog_items, "Antigravity language_server update"
+    )
+    files_list = [
+        "/opt/antigravity-language-server",
+        "/usr/bin/antigravity-language-server",
+    ]
+
+    create_deb_package(
+        "antigravity-language-server",
+        version,
+        deb_arch,
+        staging_dir,
+        desc,
+        provides,
+        depends,
+        postinst_lines=[],
+        postrm_lines=[],
+    )
+    create_rpm_package(
+        "antigravity-language-server",
+        version,
+        rpm_arch,
+        staging_dir,
+        desc,
+        provides,
+        changelog_str,
+        files_list,
+        requires=["ca-certificates"],
+        post_lines=[],
+        postun_lines=[],
+    )
+    return True
+
+
+def build_server(meta: dict, arch_key: str):
+    version = meta["version"]
+    deb_arch = ARCH_MAP_DEB[arch_key]
+    rpm_arch = ARCH_MAP_RPM[arch_key]
+
+    log(f"=== Building agy-server ({version}, {arch_key}) ===")
+    prebuilt = os.environ.get("AGY_SERVER_BIN")
+    if prebuilt:
+        built_bin = Path(prebuilt)
+        if not built_bin.is_file():
+            raise RuntimeError(f"AGY_SERVER_BIN does not exist: {built_bin}")
+    else:
+        rust_target = (
+            "aarch64-unknown-linux-gnu"
+            if arch_key in ("aarch64", "arm64")
+            else "x86_64-unknown-linux-gnu"
+        )
+        env = os.environ.copy()
+        host_machine = platform.machine().lower()
+        if rust_target == "aarch64-unknown-linux-gnu" and host_machine not in ("aarch64", "arm64"):
+            env["CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER"] = "aarch64-linux-gnu-gcc"
+        cmd = ["cargo", "build", "--release", "--target", rust_target]
+        log(f"Running: {' '.join(cmd)} (cwd={GATEWAY_DIR})")
+        res = subprocess.run(cmd, cwd=GATEWAY_DIR, env=env)
+        if res.returncode != 0:
+            raise RuntimeError(f"cargo build failed for target {rust_target}")
+        built_bin = GATEWAY_DIR / "target" / rust_target / "release" / "agy-server"
+        if not built_bin.is_file():
+            raise RuntimeError(f"Expected built binary missing: {built_bin}")
+
+    staging_dir = CACHE_DIR / f"staging_server_{version}_{arch_key}"
+    shutil.rmtree(staging_dir, ignore_errors=True)
+
+    bin_dir = staging_dir / "usr" / "bin"
+    etc_dir = staging_dir / "etc" / "agy-server"
+    doc_dir = staging_dir / "usr" / "share" / "doc" / "agy-server"
+    user_unit_dir = staging_dir / "usr" / "lib" / "systemd" / "user"
+    sys_unit_dir = staging_dir / "usr" / "lib" / "systemd" / "system"
+    for d in (bin_dir, etc_dir, doc_dir, user_unit_dir, sys_unit_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    dest_bin = bin_dir / "agy-server"
+    shutil.copy2(built_bin, dest_bin)
+    os.chmod(dest_bin, 0o755)
+
+    shutil.copy2(TEMPLATES_DIR / "agy-server-config.toml", etc_dir / "config.toml")
+    os.chmod(etc_dir / "config.toml", 0o644)
+
+    shutil.copy2(GATEWAY_DIR / "config.example.toml", doc_dir / "config.example.toml")
+    os.chmod(doc_dir / "config.example.toml", 0o644)
+
+    systemd_src = TEMPLATES_DIR / "systemd"
+    for unit_name in ("agy-backend.service", "agy-server.service"):
+        shutil.copy2(systemd_src / unit_name, user_unit_dir / unit_name)
+        os.chmod(user_unit_dir / unit_name, 0o644)
+    for unit_name in ("agy-backend@.service", "agy-server@.service"):
+        shutil.copy2(systemd_src / unit_name, sys_unit_dir / unit_name)
+        os.chmod(sys_unit_dir / unit_name, 0o644)
+
+    desc = "Lightweight headless gateway, launcher, and systemd units for Antigravity"
+    provides = ["agy-server", "antigravity-server"]
+    deb_depends = ["libc6", "antigravity-language-server | antigravity | antigravity-cli"]
+    reload_cmd_deb = [
+        "if command -v systemctl >/dev/null 2>&1; then systemctl daemon-reload >/dev/null 2>&1 || true; fi"
+    ]
+    reload_cmd_rpm = [
+        "if [ -x /usr/bin/systemctl ]; then /usr/bin/systemctl daemon-reload &> /dev/null || :; fi"
+    ]
+    changelog_items = meta.get("changelog", {}).get("items", [])
+    changelog_str = format_rpm_changelog_entry(changelog_items, "agy-server release")
+    files_list = [
+        "/usr/bin/agy-server",
+        "%dir /etc/agy-server",
+        "%config(noreplace) /etc/agy-server/config.toml",
+        "/usr/share/doc/agy-server/config.example.toml",
+        "/usr/lib/systemd/user/agy-backend.service",
+        "/usr/lib/systemd/user/agy-server.service",
+        "/usr/lib/systemd/system/agy-backend@.service",
+        "/usr/lib/systemd/system/agy-server@.service",
+    ]
+
+    create_deb_package(
+        "agy-server",
+        version,
+        deb_arch,
+        staging_dir,
+        desc,
+        provides,
+        deb_depends,
+        postinst_lines=reload_cmd_deb,
+        conffiles=["/etc/agy-server/config.toml"],
+        postrm_lines=reload_cmd_deb,
+        extended_description=(
+            " Bridges Antigravity language_server or agy CLI (--hub) with human-friendly\n"
+            " authentication, loopback double-lock, capability probing, and systemd units."
+        ),
+    )
+    create_rpm_package(
+        "agy-server",
+        version,
+        rpm_arch,
+        staging_dir,
+        desc,
+        provides,
+        changelog_str,
+        files_list,
+        requires=["(antigravity-language-server or antigravity or antigravity-cli)"],
+        suggests=["antigravity-language-server"],
+        license_str="GPL-3.0-or-later",
+        url_str="https://github.com/mozi1924/build-agy",
+        post_lines=reload_cmd_rpm,
+        postun_lines=reload_cmd_rpm,
+        extra_description=(
+            "Lightweight Rust gateway, launcher, and systemd unit templates for running\n"
+            "Google Antigravity headlessly with antigravity-language-server, Hub App, or agy CLI."
+        ),
+    )
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description="Antigravity Package Builder")
-    parser.add_argument("-c", "--component", choices=["cli", "hub", "ide", "all"], default="all", help="Component to build")
+    parser.add_argument(
+        "-c",
+        "--component",
+        choices=["cli", "hub", "ide", "language-server", "server", "all"],
+        default="all",
+        help="Component to build",
+    )
     parser.add_argument("-a", "--arch", choices=["x86_64", "aarch64", "all"], default="x86_64", help="Architecture to build")
     args = parser.parse_args()
 
@@ -471,7 +741,11 @@ def main():
     with open(meta_file, "r", encoding="utf-8") as f:
         meta = json.load(f)
 
-    components = ["cli", "hub", "ide"] if args.component == "all" else [args.component]
+    components = (
+        ["cli", "hub", "ide", "language-server", "server"]
+        if args.component == "all"
+        else [args.component]
+    )
     arches = ["x86_64", "aarch64"] if args.arch == "all" else [args.arch]
 
     for comp in components:
@@ -482,6 +756,10 @@ def main():
                 build_hub(meta["hub"], arch)
             elif comp == "ide":
                 build_ide(meta["ide"], arch)
+            elif comp == "language-server":
+                build_language_server(meta["language-server"], arch)
+            elif comp == "server":
+                build_server(meta["server"], arch)
 
     log("[✓] All requested packages successfully built!")
 

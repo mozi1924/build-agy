@@ -11,8 +11,13 @@ import re
 import sys
 import urllib.parse
 import urllib.request
+from pathlib import Path
 
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36"
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+GATEWAY_CARGO_TOML = BASE_DIR / "gateway" / "Cargo.toml"
+ALL_COMPONENTS = ["cli", "hub", "ide", "language-server", "server"]
 
 CLI_UPDATER_BASE = "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests"
 HUB_RELEASES_URL = "https://antigravity-hub-auto-updater-974169037036.us-central1.run.app/releases"
@@ -284,6 +289,50 @@ def get_comp_changelog(changelogs: dict, comp_name: str, version: str) -> dict:
     return fallback
 
 
+def fetch_language_server_metadata(hub_meta: dict) -> dict:
+    version = hub_meta.get("version", "unknown")
+    build = hub_meta.get("build", "unknown")
+    if build == "unknown":
+        return {
+            "version": "unknown",
+            "build": "unknown",
+            "x86_64": {"url": None},
+            "aarch64": {"url": None},
+        }
+    return {
+        "version": version,
+        "build": build,
+        "x86_64": {
+            "url": f"{HUB_PUBLIC_BASE}/{build}/unsigned/language_server-linux-x64",
+        },
+        "aarch64": {
+            "url": f"{HUB_PUBLIC_BASE}/{build}/unsigned/language_server-linux-arm64",
+        },
+    }
+
+
+def fetch_server_metadata() -> dict:
+    version = "unknown"
+    if GATEWAY_CARGO_TOML.exists():
+        text = GATEWAY_CARGO_TOML.read_text(encoding="utf-8")
+        m = re.search(r'^version\s*=\s*"([^"]+)"', text, re.MULTILINE)
+        if m:
+            version = m.group(1).strip()
+    return {
+        "version": version,
+        "changelog": {
+            "documented_version": version,
+            "title": "Headless Gateway & systemd Launcher for Antigravity",
+            "items": [
+                "Lightweight Rust reverse proxy with Argon2id password or trusted-header auth.",
+                "Transparent POST /auth/mint -> /#t= bootstrap bridge and X-Codeium-UI-Token lock.",
+                "Supports antigravity-language-server, Hub App, and agy CLI (--hub) backends with binary capability probing.",
+                "Ships systemd --user and system@.service unit templates plus TOML config (/etc/agy-server/config.toml).",
+            ],
+        },
+    }
+
+
 def collect_all_metadata() -> dict:
     print("[*] Querying Antigravity CLI updater API...")
     cli_meta = fetch_cli_metadata()
@@ -311,8 +360,15 @@ def collect_all_metadata() -> dict:
         print(f"[!] IDE updater API failed ({exc}); using download page fallback.")
         ide_meta = get_fallback()["ide"]
 
+    print("[*] Resolving standalone language_server URLs from Hub release...")
+    ls_meta = fetch_language_server_metadata(hub_meta)
+
+    print("[*] Reading agy-server version from gateway/Cargo.toml...")
+    server_meta = fetch_server_metadata()
+
     print("[*] Fetching Antigravity official Markdown changelog...")
     changelogs = fetch_changelogs()
+    hub_changelog = get_comp_changelog(changelogs, "hub", hub_meta["version"])
 
     return {
         "cli": {
@@ -321,12 +377,17 @@ def collect_all_metadata() -> dict:
         },
         "hub": {
             **hub_meta,
-            "changelog": get_comp_changelog(changelogs, "hub", hub_meta["version"]),
+            "changelog": hub_changelog,
         },
         "ide": {
             **ide_meta,
             "changelog": get_comp_changelog(changelogs, "ide", ide_meta["version"]),
         },
+        "language-server": {
+            **ls_meta,
+            "changelog": dict(hub_changelog),
+        },
+        "server": server_meta,
         "all_changelogs": changelogs,
     }
 
@@ -339,21 +400,23 @@ def main():
     print(f"[✓] Metadata successfully written to {out_file}")
 
     print("\n[Summary of Latest Releases]")
-    print(f"  • CLI Version: {metadata['cli']['version']}")
-    print(f"  • Hub Version: {metadata['hub']['version']} ({metadata['hub']['build']})")
-    print(f"  • IDE Version: {metadata['ide']['version']} ({metadata['ide']['build']})")
+    print(f"  • CLI Version             : {metadata['cli']['version']}")
+    print(f"  • Hub Version             : {metadata['hub']['version']} ({metadata['hub']['build']})")
+    print(f"  • IDE Version             : {metadata['ide']['version']} ({metadata['ide']['build']})")
+    print(f"  • Language Server Version : {metadata['language-server']['version']} ({metadata['language-server']['build']})")
+    print(f"  • agy-server Version      : {metadata['server']['version']}")
 
     versions_file = "versions.json"
     to_build = []
     force_build = "--force" in sys.argv
 
     if force_build:
-        to_build = [c for c in ["cli", "hub", "ide"] if metadata[c]["version"] != "unknown"]
+        to_build = [c for c in ALL_COMPONENTS if metadata[c]["version"] != "unknown"]
         print("  -> Force build enabled (--force). Resolved components scheduled for build.")
     elif os.path.exists(versions_file):
         with open(versions_file, "r", encoding="utf-8") as f:
             old_versions = json.load(f)
-        for comp in ["cli", "hub", "ide"]:
+        for comp in ALL_COMPONENTS:
             old_ver = old_versions.get(comp, {}).get("version")
             new_ver = metadata[comp]["version"]
             if new_ver == "unknown":
@@ -364,7 +427,7 @@ def main():
             else:
                 print(f"  -> {comp} is up-to-date ({new_ver})")
     else:
-        to_build = [c for c in ["cli", "hub", "ide"] if metadata[c]["version"] != "unknown"]
+        to_build = [c for c in ALL_COMPONENTS if metadata[c]["version"] != "unknown"]
         print("  -> No existing versions.json found. Resolved components scheduled for build.")
 
     github_output = os.environ.get("GITHUB_OUTPUT")

@@ -1,0 +1,58 @@
+# Example configuration for agy-server.
+# Default lookup order (when neither --config nor --config-dir is passed):
+#   1. $XDG_CONFIG_HOME/agy-server/config.toml (or ~/.config/agy-server/config.toml)
+#   2. /etc/agy-server/config.toml
+#
+# Relative paths (e.g. csrf_token_file, hub_auth_secret_file, session_secret_file)
+# are resolved relative to the directory containing this config.toml file.
+
+[gateway]
+listen = "127.0.0.1:8787"
+# Auth mode: "password", "header", or "none"
+auth_mode = "password"
+# Prefer generating a hash with `agy-server hash-password` instead of plaintext:
+# password_hash = "$argon2id$v=19$m=19456,t=2,p=1$..."
+# password = "change-me"
+# Trusted identity header for auth_mode = "header":
+auth_header = "Remote-User"
+# Optional cookie signing secret (random 32 bytes per startup if omitted):
+# session_secret_file = "session_secret"
+session_ttl_secs = 2592000
+# Enable when serving behind HTTPS (Nginx/Caddy/Cloudflare Tunnel):
+secure_cookie = false
+# Extra browser Origins allowed by CORS / CSRF validation:
+public_origins = []
+
+[upstream]
+# Used by `agy-server serve` when connecting to a systemd-managed backend:
+# addr = "127.0.0.1:42000"
+# csrf_token_file = "csrf_token"
+# hub_auth_secret_file = "hub_auth_secret"
+
+[backend]
+# Backend selection: "auto" (prefers standalone LS > Hub App LS > agy CLI), "ls", or "cli"
+kind = "auto"
+# Optional explicit binary path:
+# binary = "/opt/antigravity-language-server/language_server"
+# Loopback HTTP port for the backend (0 selects an ephemeral port):
+http_port = 0
+# Optional custom gemini_dir (leave unset to use default ~/.gemini):
+# gemini_dir = "/var/lib/agy-server/gemini"
+app_data_dir = "antigravity"
+ide_version = "2.43.1"
+# Enables sidecars & automations dashboard when supported by the backend:
+enable_sidecars = true
+# Required when Trusted CLIs / Mendel does not already allow sidecars:
+allow_all_sidecars = false
+# Run in persistent daemon mode when supported:
+persistent_mode = false
+# Print OAuth URLs instead of trying to open a local browser:
+headless = false
+# Lock GET / with X-Codeium-UI-Token via stdin (recommended):
+use_hub_secret = true
+# Arbitrary extra CLI flags passed straight through to the backend:
+extra_args = []
+
+[backend.env]
+# Arbitrary extra environment variables passed straight through to the backend:
+# EXAMPLE_VAR = "value"

@@ -12,9 +12,13 @@ import sys
 from pathlib import Path
 
 def get_component_type(filename: str) -> str:
-    """Identify which component (cli, hub, ide) a package belongs to."""
+    """Identify which component (cli, hub, ide, language-server, server) a package belongs to."""
     name = Path(filename).name
-    if name.startswith("antigravity-cli_") or name.startswith("antigravity-cli-"):
+    if name.startswith("antigravity-language-server_") or name.startswith("antigravity-language-server-"):
+        return "language-server"
+    elif name.startswith("agy-server_") or name.startswith("agy-server-"):
+        return "server"
+    elif name.startswith("antigravity-cli_") or name.startswith("antigravity-cli-"):
         return "cli"
     elif name.startswith("antigravity-ide_") or name.startswith("antigravity-ide-"):
         return "ide"

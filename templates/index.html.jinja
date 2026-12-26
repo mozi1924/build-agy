@@ -318,6 +318,28 @@
         <div class="card-desc">Command-line developer interface with tool calling and pipeline execution.</div>
         <div class="cmd-preview">$ agy</div>
       </div>
+
+      {% if meta.get('language-server') %}
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Language Server</div>
+          <span class="version-tag">v{{ meta['language-server'].version }}</span>
+        </div>
+        <div class="card-desc">Standalone Antigravity backend with embedded Web UI and zero Electron bloat.</div>
+        <div class="cmd-preview">$ antigravity-language-server</div>
+      </div>
+      {% endif %}
+
+      {% if meta.get('server') %}
+      <div class="card">
+        <div class="card-header">
+          <div class="card-title">Headless Server</div>
+          <span class="version-tag">v{{ meta.server.version }}</span>
+        </div>
+        <div class="card-desc">Lightweight Rust gateway, capability prober, and systemd units. Auto-installs Language Server if no backend is present.</div>
+        <div class="cmd-preview">$ agy-server init</div>
+      </div>
+      {% endif %}
     </div>
 
     <!-- Installation Instructions -->
@@ -337,9 +359,12 @@
 <pre># 1. Add repository source list
 echo "deb [trusted=yes] https://github.com/{{ repo_path }}/releases/latest/download/ ./" | sudo tee /etc/apt/sources.list.d/antigravity.list
 
-# 2. Update and install packages
+# 2. Update and install packages (desktop + CLI)
 sudo apt update
-sudo apt install -y antigravity-ide antigravity antigravity-cli</pre>
+sudo apt install -y antigravity-ide antigravity antigravity-cli
+
+# Or install headless server only (pulls antigravity-language-server if no backend is installed)
+sudo apt install -y agy-server</pre>
         </div>
       </div>
 
@@ -360,8 +385,11 @@ metadata_expire=1h
 skip_if_unavailable=True
 EOF
 
-# 2. Update and install packages
-sudo dnf install -y antigravity-ide antigravity antigravity-cli</pre>
+# 2. Update and install packages (desktop + CLI)
+sudo dnf install -y antigravity-ide antigravity antigravity-cli
+
+# Or install headless server only (pulls antigravity-language-server via Suggests)
+sudo dnf install -y agy-server</pre>
         </div>
       </div>
 
@@ -373,9 +401,12 @@ sudo dnf install -y antigravity-ide antigravity antigravity-cli</pre>
 <pre># 1. Add repository (with auto-refresh)
 sudo zypper addrepo -f --no-gpgcheck https://{{ domain }}/rpm/\$basearch/ antigravity
 
-# 2. Refresh and install
+# 2. Refresh and install (desktop + CLI)
 sudo zypper refresh
-sudo zypper install -y antigravity-ide antigravity antigravity-cli</pre>
+sudo zypper install -y antigravity-ide antigravity antigravity-cli
+
+# Or install headless server only
+sudo zypper install -y agy-server</pre>
         </div>
       </div>
     </div>

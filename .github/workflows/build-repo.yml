@@ -95,7 +95,22 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm createrepo-c dpkg-dev
+          if [ "${{ matrix.component }}" = "server" ] && [ "${{ matrix.arch }}" = "aarch64" ]; then
+            sudo apt-get install -y gcc-aarch64-linux-gnu
+          fi
           pip install jinja2
+
+      - name: Setup Rust Toolchain (agy-server)
+        if: matrix.component == 'server'
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.arch == 'aarch64' && 'aarch64-unknown-linux-gnu' || 'x86_64-unknown-linux-gnu' }}
+
+      - name: Cache Cargo Build (agy-server)
+        if: matrix.component == 'server'
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: gateway
 
       - name: Build Package (${{ matrix.component }} - ${{ matrix.arch }})
         run: |
