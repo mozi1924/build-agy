@@ -46,7 +46,7 @@ jobs:
       - name: Fetch Latest Metadata & Changelogs
         id: condition
         run: |
-          pip install beautifulsoup4 jinja2 requests
+          pip install jinja2
           if [ "${{ github.event.inputs.rebuild_pages_only }}" = "true" ]; then
             echo "rebuild_pages_only=true" >> $GITHUB_OUTPUT
             echo "should_build=false" >> $GITHUB_OUTPUT
@@ -95,7 +95,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm createrepo-c dpkg-dev
-          pip install beautifulsoup4 jinja2 requests
+          pip install jinja2
 
       - name: Build Package (${{ matrix.component }} - ${{ matrix.arch }})
         run: |
@@ -133,7 +133,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y rpm createrepo-c dpkg-dev gh
-          pip install beautifulsoup4 jinja2 requests
+          pip install jinja2
 
       - name: Download Existing Release Assets
         env:

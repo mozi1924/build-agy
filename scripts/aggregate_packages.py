@@ -18,7 +18,7 @@ def get_component_type(filename: str) -> str:
         return "cli"
     elif name.startswith("antigravity-ide_") or name.startswith("antigravity-ide-"):
         return "ide"
-    elif name.startswith("antigravity_") or (name.startswith("antigravity-") and not name.startswith("antigravity-cli") and not name.startswith("antigravity-ide")):
+    elif re.match(r"^antigravity(?:_|-\d)", name):
         return "hub"
     return "unknown"
 

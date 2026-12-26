@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -49,15 +50,49 @@ ARCH_MAP_RPM = {
 def log(msg: str):
     print(f"[build_packages] {msg}")
 
-def download_file(url: str, dest_path: Path, expected_sha512: str = None) -> bool:
+RPM_WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+RPM_MONTHS = ("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def format_rpm_changelog_date(dt: datetime | None = None) -> str:
+    """Format a UTC datetime in locale-independent English for RPM %changelog."""
+    now = (dt or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    return f"{RPM_WEEKDAYS[now.weekday()]} {RPM_MONTHS[now.month]} {now.day:02d} {now.year}"
+
+
+def format_rpm_changelog_entry(items: list[str], fallback: str) -> str:
+    """Escape RPM macros (%) and ensure each changelog line begins with '- '."""
+    raw_lines = [str(item).strip() for item in items[:5] if str(item).strip()] or [fallback]
+    formatted = []
+    for line in raw_lines:
+        # Collapse embedded newlines and escape '%' so rpmbuild does not expand macros.
+        clean = " ".join(line.splitlines()).replace("%", "%%")
+        if not clean.startswith("- "):
+            clean = f"- {clean}"
+        formatted.append(clean)
+    return "\n".join(formatted)
+
+
+def _verify_hash(path: Path, expected_sha512: str = None, expected_sha256: str = None) -> tuple[bool, str]:
+    data = path.read_bytes()
+    if expected_sha512:
+        if hashlib.sha512(data).hexdigest() != expected_sha512:
+            return False, "SHA512"
+    if expected_sha256:
+        if hashlib.sha256(data).hexdigest() != expected_sha256:
+            return False, "SHA256"
+    return True, ""
+
+
+def download_file(url: str, dest_path: Path, expected_sha512: str = None, expected_sha256: str = None) -> bool:
     dest_path.parent.mkdir(parents=True, exist_ok=True)
     if dest_path.exists():
-        if expected_sha512:
-            calc_hash = hashlib.sha512(dest_path.read_bytes()).hexdigest()
-            if calc_hash == expected_sha512:
-                log(f"Cached archive matches expected SHA512: {dest_path.name}")
+        if expected_sha512 or expected_sha256:
+            ok, algo = _verify_hash(dest_path, expected_sha512, expected_sha256)
+            if ok:
+                log(f"Cached archive matches expected checksum: {dest_path.name}")
                 return True
-            log(f"Cached file hash mismatch, re-downloading {dest_path.name}")
+            log(f"Cached file {algo} mismatch, re-downloading {dest_path.name}")
         else:
             log(f"Using cached file: {dest_path.name}")
             return True
@@ -67,10 +102,10 @@ def download_file(url: str, dest_path: Path, expected_sha512: str = None) -> boo
     with urllib.request.urlopen(req) as resp, open(dest_path, "wb") as out:
         shutil.copyfileobj(resp, out)
 
-    if expected_sha512:
-        calc_hash = hashlib.sha512(dest_path.read_bytes()).hexdigest()
-        if calc_hash != expected_sha512:
-            log(f"Error: Downloaded checksum mismatch for {dest_path.name}!")
+    if expected_sha512 or expected_sha256:
+        ok, algo = _verify_hash(dest_path, expected_sha512, expected_sha256)
+        if not ok:
+            log(f"Error: Downloaded {algo} checksum mismatch for {dest_path.name}!")
             return False
 
     return True
@@ -148,6 +183,7 @@ def create_rpm_package(pkg_name: str, version: str, rpm_arch: str, staging_dir: 
     # Format changelog
     if not changelog_entry:
         changelog_entry = "- Update to official release version"
+    rpm_date = format_rpm_changelog_date()
     
     files_section = "\n".join(files_list) if files_list else "/*"
     
@@ -197,7 +233,7 @@ fi
 {files_section}
 
 %changelog
-* Wed Sep 30 2026 Antigravity Maintainers <https://github.com/mozi1924/build-agy> - {version}-1
+* {rpm_date} Antigravity Maintainers <https://github.com/mozi1924/build-agy> - {version}-1
 {changelog_entry}
 """
     spec_file = rpmbuild_root / "SPECS" / f"{pkg_name}.spec"
@@ -256,7 +292,7 @@ def build_cli(meta: dict, arch_key: str):
     depends = ["libc6"]
     
     changelog_items = meta.get("changelog", {}).get("items", [])
-    changelog_str = "\n".join([f"- {item}" for item in changelog_items[:5]]) if changelog_items else "- CLI release update"
+    changelog_str = format_rpm_changelog_entry(changelog_items, "CLI release update")
 
     files_list = [
         "/usr/bin/agy",
@@ -328,7 +364,7 @@ def build_hub(meta: dict, arch_key: str):
     ]
     
     changelog_items = meta.get("changelog", {}).get("items", [])
-    changelog_str = "\n".join([f"- {item}" for item in changelog_items[:5]]) if changelog_items else "- Antigravity 2.0 Hub update"
+    changelog_str = format_rpm_changelog_entry(changelog_items, "Antigravity 2.0 Hub update")
 
     files_list = [
         "/opt/antigravity",
@@ -346,13 +382,14 @@ def build_ide(meta: dict, arch_key: str):
     version = meta["version"]
     arch_info = meta[arch_key]
     url = arch_info["url"]
+    sha256 = arch_info.get("sha256")
     deb_arch = ARCH_MAP_DEB[arch_key]
     rpm_arch = ARCH_MAP_RPM[arch_key]
 
     log(f"=== Building IDE ({version}, {arch_key}) ===")
     archive_name = f"ide_{version}_{arch_key}.tar.gz"
     archive_path = CACHE_DIR / archive_name
-    if not download_file(url, archive_path):
+    if not download_file(url, archive_path, expected_sha256=sha256):
         return False
 
     staging_dir = CACHE_DIR / f"staging_ide_{version}_{arch_key}"
@@ -405,7 +442,7 @@ def build_ide(meta: dict, arch_key: str):
     ]
     
     changelog_items = meta.get("changelog", {}).get("items", [])
-    changelog_str = "\n".join([f"- {item}" for item in changelog_items[:5]]) if changelog_items else "- Antigravity IDE update"
+    changelog_str = format_rpm_changelog_entry(changelog_items, "Antigravity IDE update")
 
     files_list_ide = [
         "/opt/antigravity-ide",

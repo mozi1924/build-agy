@@ -17,6 +17,37 @@ DIST_DIR = BASE_DIR / "dist"
 METADATA_FILE = BASE_DIR / "metadata.json"
 VERSIONS_FILE = BASE_DIR / "versions.json"
 
+def format_release_notes(meta: dict) -> str:
+    notes_lines = [
+        "## Antigravity Linux Packages Release",
+        "",
+        f"- **Antigravity IDE**: `v{meta['ide']['version']}`",
+        f"- **Antigravity 2.0 (Hub)**: `v{meta['hub']['version']}`",
+        f"- **Antigravity CLI**: `v{meta['cli']['version']}`",
+        "",
+        "### 📋 Official Changelogs",
+    ]
+
+    for comp, name in [("ide", "Antigravity IDE"), ("hub", "Antigravity App (Hub)"), ("cli", "Antigravity CLI")]:
+        ch = meta.get(comp, {}).get("changelog", {})
+        if ch and (ch.get("items") or ch.get("title")):
+            comp_ver = meta[comp]["version"]
+            doc_ver = ch.get("documented_version") or ch.get("raw_version", "").lstrip("v") or comp_ver
+            if doc_ver != comp_ver:
+                ver_label = f"v{comp_ver} — latest documented: v{doc_ver}"
+            else:
+                ver_label = f"v{comp_ver}"
+            title_suffix = f": {ch.get('title', '')}" if ch.get("title") else ""
+            notes_lines.append(f"#### {name} ({ver_label}){title_suffix}")
+            for item in ch.get("items", [])[:5]:
+                notes_lines.append(f"- {item}")
+            notes_lines.append("")
+
+    notes_lines.append("### 📦 Repository Usage")
+    notes_lines.append("Visit the [Repository Portal](https://mozi1924.github.io/build-agy) for one-click setup on Debian, Ubuntu, Fedora, RHEL, and openSUSE.")
+    return "\n".join(notes_lines)
+
+
 def main():
     parser = argparse.ArgumentParser(description="Publish or update GitHub release with packages and indices.")
     parser.add_argument("--tag", dest="tag", help="Explicit GitHub Release tag to create or update")
@@ -80,28 +111,7 @@ def main():
     else:
         title = f"Antigravity Release (IDE v{meta['ide']['version']} / Hub v{meta['hub']['version']} / CLI v{meta['cli']['version']})"
 
-        notes_lines = [
-            f"## Antigravity Linux Packages Release",
-            f"",
-            f"- **Antigravity IDE**: `v{meta['ide']['version']}`",
-            f"- **Antigravity 2.0 (Hub)**: `v{meta['hub']['version']}`",
-            f"- **Antigravity CLI**: `v{meta['cli']['version']}`",
-            f"",
-            f"### 📋 Official Changelogs",
-        ]
-
-        for comp, name in [("ide", "Antigravity IDE"), ("hub", "Antigravity Hub"), ("cli", "Antigravity CLI")]:
-            ch = meta.get(comp, {}).get("changelog", {})
-            if ch and ch.get("items"):
-                notes_lines.append(f"#### {name} (v{meta[comp]['version']}): {ch.get('title', '')}")
-                for item in ch["items"][:5]:
-                    notes_lines.append(f"- {item}")
-                notes_lines.append("")
-
-        notes_lines.append("### 📦 Repository Usage")
-        notes_lines.append("Visit the [Repository Portal](https://mozi1924.github.io/build-agy) for one-click setup on Debian, Ubuntu, Fedora, RHEL, and openSUSE.")
-        
-        notes_body = "\n".join(notes_lines)
+        notes_body = format_release_notes(meta)
 
         notes_file = BASE_DIR / "release_notes.md"
         notes_file.write_text(notes_body, encoding="utf-8")

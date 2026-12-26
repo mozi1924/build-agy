@@ -247,7 +247,14 @@
     .changelog-header {
       display: flex;
       align-items: center;
+      flex-wrap: wrap;
       gap: 0.75rem;
+      margin-bottom: 0.5rem;
+    }
+    .changelog-note {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      font-style: italic;
       margin-bottom: 0.5rem;
     }
     .changelog-title {
@@ -400,47 +407,26 @@ sudo zypper install -y antigravity-ide antigravity antigravity-cli</pre>
 
     <!-- Latest Official Changelogs -->
     <h2 class="section-title">📋 Latest Official Changelogs</h2>
-    {% if meta.ide.changelog and meta.ide.changelog.get('items') %}
+    {% for label, comp in [('IDE', meta.ide), ('Hub', meta.hub), ('CLI', meta.cli)] %}
+    {% if comp.changelog and (comp.changelog.get('items') or comp.changelog.get('title')) %}
     <div class="changelog-card">
       <div class="changelog-header">
-        <span class="version-tag">IDE v{{ meta.ide.version }}</span>
-        <div class="changelog-title">{{ meta.ide.changelog.title }}</div>
+        <span class="version-tag">{{ label }} v{{ comp.version }}</span>
+        <div class="changelog-title">{{ comp.changelog.title }}</div>
       </div>
+      {% if comp.changelog.get('note') %}
+      <div class="changelog-note">{{ comp.changelog.note }}</div>
+      {% endif %}
+      {% if comp.changelog.get('items') %}
       <ul class="changelog-items">
-        {% for item in meta.ide.changelog['items'][:4] %}
+        {% for item in comp.changelog['items'][:4] %}
         <li>{{ item }}</li>
         {% endfor %}
       </ul>
+      {% endif %}
     </div>
     {% endif %}
-
-    {% if meta.hub.changelog and meta.hub.changelog.get('items') %}
-    <div class="changelog-card">
-      <div class="changelog-header">
-        <span class="version-tag">Hub v{{ meta.hub.version }}</span>
-        <div class="changelog-title">{{ meta.hub.changelog.title }}</div>
-      </div>
-      <ul class="changelog-items">
-        {% for item in meta.hub.changelog['items'][:4] %}
-        <li>{{ item }}</li>
-        {% endfor %}
-      </ul>
-    </div>
-    {% endif %}
-
-    {% if meta.cli.changelog and meta.cli.changelog.get('items') %}
-    <div class="changelog-card">
-      <div class="changelog-header">
-        <span class="version-tag">CLI v{{ meta.cli.version }}</span>
-        <div class="changelog-title">{{ meta.cli.changelog.title }}</div>
-      </div>
-      <ul class="changelog-items">
-        {% for item in meta.cli.changelog['items'][:4] %}
-        <li>{{ item }}</li>
-        {% endfor %}
-      </ul>
-    </div>
-    {% endif %}
+    {% endfor %}
 
     <footer>
       <p>Automated with GitHub Actions • Built from official Google Antigravity Linux tarballs.</p>
